@@ -284,3 +284,13 @@ only: `API_URL` = the Railway API's public URL and `BFF_SHARED_SECRET` = the sam
 `NEXT_PUBLIC_API_URL` and no NextAuth: the browser only talks to the Next.js server, which holds the session in HttpOnly
 cookies and calls the API (ADR-004). Vercel overwrites `X-Forwarded-For` with the real client address; the BFF passes it
 to the API with the shared secret so rate limits and the audit log see each user rather than Vercel's addresses.
+
+## 13. Free hosting: everything on Vercel (Hobby) + Supabase Postgres (deployed 2026-12-28)
+
+This is a free demo set-up that needs no card. It is not a production deployment.
+
+- **API** (Vercel project `aurora-api`, root `aurora-backend`, framework "container") is built from `Dockerfile.vercel`. One container runs uvicorn plus a private Redis on 127.0.0.1. Celery runs in eager mode, so jobs run inside the request (training must finish within the 300 s request limit, hence `TRAINING_TIME_LIMIT_S=200` and `TRAINING_MAX_EPOCHS=15`). Files are stored in Postgres (`STORAGE_BACKEND=db`, table `storage_objects`). On every cold start `python -m app.cli serverless-start` migrates under an advisory lock, bootstraps the admin, and seeds demo data if `SEED_DEMO_ON_START=1` and the org is empty.
+- **Web** (Vercel project `aurora-web`, root `aurora-frontend`, Next.js) uses `API_URL` = the API's production URL, the same `BFF_SHARED_SECRET`, and `COOKIE_SECURE=true`.
+- **Database** is the Supabase project `aurora` (us-east-1). Connect through the session pooler `aws-2-us-east-1.pooler.supabase.com:5432` with `sslmode=require`: `MIGRATION_DATABASE_URL` as `aurora_owner`, `DATABASE_URL` as `aurora_app`. Supabase's `anon`/`authenticated` roles have no grants on Aurora tables.
+- Every secret is a Vercel environment variable. The admin login is `admin@example.com`, and its password is `BOOTSTRAP_ADMIN_PASSWORD` in `aurora-api`.
+- Limits: containers scale to zero after about 5 minutes idle, so the first request takes about 10-30 s. Celery beat does not run, so drift checks, digests and retention don't run on a schedule; start them from the UI. There are no backups beyond Supabase's free tier.
