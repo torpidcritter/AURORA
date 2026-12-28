@@ -46,3 +46,45 @@ def test_serverless_start_is_repeatable(db, monkeypatch) -> None:  # type: ignor
     from app.db.models import Dataset
 
     assert db.scalar(select(func.count()).select_from(Dataset)) == 1
+
+
+def test_seed_demo_replaces_legacy_demo_products(db, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from datetime import date
+
+    from pydantic import SecretStr
+
+    from app import cli
+    from app.core.config import get_settings
+    from app.db.models import Dataset, Product, SalesRecord
+    from app.devtools.synthetic import generate_sales, to_csv_bytes
+    from app.services import dataset_service
+
+    monkeypatch.setattr(get_settings(), "bootstrap_admin_password", SecretStr("Start-Up-Password-9"))
+    cli.bootstrap()
+    admin = db.scalar(select(User))
+    # an org seeded by the old generator, plus one real upload that must survive
+    old = generate_sales(n_products=3, days=60, end=date.today())
+    dataset_service.ingest_upload(
+        db,
+        org_id=admin.org_id,
+        user_id=admin.id,
+        filename="DEMO-synthetic-sales.csv",
+        data=to_csv_bytes(old),
+        tags={"demo": "true"},
+        missing_policy="zero",
+    )
+    mine = b"date,sku,units_sold,product_name\n2026-01-01,MY-1,4,My own item\n"
+    dataset_service.ingest_upload(
+        db, org_id=admin.org_id, user_id=admin.id, filename="mine.csv", data=mine, tags={}, missing_policy="zero"
+    )
+    db.commit()
+
+    cli.seed_demo(5, 120)
+    db.expire_all()
+    names = set(db.scalars(select(Product.name)))
+    assert not any(n.startswith("Demo product") for n in names)
+    assert "My own item" in names and "Tata Tea Gold 500 g" in names and len(names) == 6
+    assert db.scalar(select(func.count()).select_from(SalesRecord)) == 5 * 120 + 1
+    assert set(db.scalars(select(Dataset.filename))) == {"mine.csv", "DEMO-supermarket-sales.csv"}
+    p = db.scalar(select(Product).where(Product.sku == "BEV-001"))
+    assert p.inventory_known and p.unit_cost == 285 and p.lead_time_days
