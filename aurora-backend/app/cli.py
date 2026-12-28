@@ -7,6 +7,8 @@ python -m app.cli purge-expired          # delete expired refresh tokens, OAuth 
 python -m app.cli reencrypt-tokens       # re-encrypt stored secrets with the newest TOKEN_ENCRYPTION_KEYS key
 python -m app.cli grant-app-role         # as the schema owner, after migrations: create/refresh the runtime DB role
 python -m app.cli predeploy              # platform release hook: migrate + grant using MIGRATION_DATABASE_URL
+python -m app.cli serverless-start       # container start on hosts with no release step: predeploy under a lock,
+                                         # bootstrap, and (SEED_DEMO_ON_START=1) the synthetic demo data
 """
 
 from __future__ import annotations
@@ -121,6 +123,34 @@ def predeploy() -> None:
     print(f"Migrated; role {s.app_db_role} refreshed.")
 
 
+def serverless_start(seed: bool) -> None:
+    """Start-up for hosts that run no release step (e.g. Vercel containers): every new instance calls this.
+
+    A PostgreSQL advisory lock, held on the owner connection, makes concurrent cold starts migrate one at a time;
+    the later ones find nothing to do. Bootstrap and seeding are idempotent.
+    """
+    from sqlalchemy import create_engine, text
+
+    from app.core.config import normalise_db_url
+
+    s = get_settings()
+    url = normalise_db_url(s.migration_database_url.get_secret_value()) if s.migration_database_url else s.database_url
+    engine = create_engine(url)
+    try:
+        with engine.connect() as lock:
+            lock.execute(text("SELECT pg_advisory_lock(727011)"))
+            try:
+                predeploy()
+                if s.bootstrap_admin_password:
+                    bootstrap()
+                if seed:
+                    seed_demo(12, 240)
+            finally:
+                lock.execute(text("SELECT pg_advisory_unlock(727011)"))
+    finally:
+        engine.dispose()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="aurora")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -135,6 +165,7 @@ def main() -> None:
     sub.add_parser("reencrypt-tokens")
     sub.add_parser("grant-app-role")
     sub.add_parser("predeploy")
+    sub.add_parser("serverless-start")
     a = ap.parse_args()
     if a.cmd == "bootstrap":
         bootstrap()
@@ -161,6 +192,10 @@ def main() -> None:
         grant_app_role()
     elif a.cmd == "predeploy":
         predeploy()
+    elif a.cmd == "serverless-start":
+        import os
+
+        serverless_start(seed=os.environ.get("SEED_DEMO_ON_START") == "1")
     else:
         create_user(a.email, a.role)
 

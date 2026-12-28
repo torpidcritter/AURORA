@@ -128,11 +128,70 @@ class S3Storage:
         return True
 
 
+class DbStorage:
+    """Files as rows of `storage_objects`, for serverless hosts with neither a persistent disk nor an object store.
+
+    Each call uses its own short transaction, so a file written during a job is visible to other instances at once,
+    independent of the caller's session. Suited to small files (model bundles, uploads of a few MB), not bulk data.
+    """
+
+    def _engine(self):  # type: ignore[no-untyped-def]
+        from app.db.session import get_engine
+
+        return get_engine()
+
+    def put(self, key: str, data: bytes) -> str:
+        from sqlalchemy import text
+
+        with self._engine().begin() as c:
+            c.execute(
+                text(
+                    "INSERT INTO storage_objects (key, data, size, updated_at) VALUES (:k, :d, :n, now()) "
+                    "ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, size = EXCLUDED.size, updated_at = now()"
+                ),
+                {"k": _check_key(key), "d": data, "n": len(data)},
+            )
+        return key
+
+    def get(self, key: str) -> bytes:
+        from sqlalchemy import text
+
+        with self._engine().connect() as c:
+            row = c.execute(text("SELECT data FROM storage_objects WHERE key = :k"), {"k": _check_key(key)}).first()
+        if row is None:
+            raise FileNotFoundError(key)
+        return bytes(row[0])
+
+    def exists(self, key: str) -> bool:
+        from sqlalchemy import text
+
+        with self._engine().connect() as c:
+            return (
+                c.execute(text("SELECT 1 FROM storage_objects WHERE key = :k"), {"k": _check_key(key)}).first()
+                is not None
+            )
+
+    def delete(self, key: str) -> None:
+        from sqlalchemy import text
+
+        with self._engine().begin() as c:
+            c.execute(text("DELETE FROM storage_objects WHERE key = :k"), {"k": _check_key(key)})
+
+    def healthcheck(self) -> bool:
+        from sqlalchemy import text
+
+        with self._engine().connect() as c:
+            c.execute(text("SELECT 1 FROM storage_objects LIMIT 1"))
+        return True
+
+
 @lru_cache
 def get_storage() -> Storage:
     s = get_settings()
     if s.storage_backend == "s3":
         return S3Storage()
+    if s.storage_backend == "db":
+        return DbStorage()
     return LocalStorage(s.artifact_dir)
 
 
