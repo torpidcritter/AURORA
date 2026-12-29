@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     max_upload_rows: int = 2_000_000
 
     # Storage
-    storage_backend: Literal["local", "s3"] = "local"
+    storage_backend: Literal["local", "s3", "db"] = "local"  # db: files in PostgreSQL (no disk)
     artifact_dir: str = "./artifacts"
     s3_endpoint_url: str | None = None
     s3_bucket: str = "aurora"

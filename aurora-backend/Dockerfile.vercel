@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1.7
+# Aurora API for Vercel's Container Runtime (docs/RUNBOOK.md, "Free hosting on Vercel").
+# One container: the API plus a private, throw-away Redis for rate limits. There is no Celery worker: background
+# jobs run inside the request (CELERY_TASK_ALWAYS_EAGER=true), so training must fit Vercel's 300 s request limit.
+# Files go to PostgreSQL (STORAGE_BACKEND=db) because the container's disk is lost when it scales to zero.
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libgomp1 fonts-dejavu-core redis-server \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu \
+ && pip install -r requirements.txt
+
+COPY alembic.ini pyproject.toml ./
+COPY alembic ./alembic
+COPY app ./app
+COPY deploy/vercel-start.sh ./vercel-start.sh
+
+RUN useradd --system --uid 10001 --home /app aurora && chmod 0755 vercel-start.sh
+USER aurora
+
+ENV PORT=8080 \
+    STORAGE_BACKEND=db \
+    CELERY_TASK_ALWAYS_EAGER=true \
+    REDIS_URL=redis://127.0.0.1:6379/0 \
+    FORWARDED_ALLOW_IPS=*
+
+EXPOSE 8080
+CMD ["./vercel-start.sh"]
