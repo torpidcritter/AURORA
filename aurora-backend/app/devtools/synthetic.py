@@ -51,36 +51,37 @@ def to_csv_bytes(df: pd.DataFrame) -> bytes:
 
 
 # Demo catalogue of everyday Indian supermarket items: (sku, name, category, units/day, unit cost INR, summer swing).
-# The names are real retail products; every sales figure generated from them is synthetic.
+# The names are real retail products; every sales figure generated from them is synthetic. The first 20 are a
+# balanced set across categories (the hosted demo uses those, so training fits a 5-minute request).
 SUPERMARKET_PRODUCTS: list[tuple[str, str, str, float, float, float]] = [
     ("BEV-001", "Tata Tea Gold 500 g", "Beverages", 18, 285, -0.15),
     ("BEV-002", "Bru Instant Coffee 100 g", "Beverages", 12, 260, -0.10),
     ("BEV-003", "Bisleri Mineral Water 1 L", "Beverages", 55, 18, 0.45),
     ("BEV-004", "Coca-Cola 750 ml", "Beverages", 30, 38, 0.40),
-    ("BEV-005", "Real Mixed Fruit Juice 1 L", "Beverages", 10, 110, 0.30),
     ("DAI-001", "Amul Taaza Toned Milk 1 L", "Dairy", 70, 54, 0.0),
     ("DAI-002", "Amul Butter 100 g", "Dairy", 22, 56, 0.0),
-    ("DAI-003", "Mother Dairy Curd 400 g", "Dairy", 25, 45, 0.25),
     ("STA-001", "India Gate Basmati Rice 5 kg", "Staples", 6, 640, 0.0),
     ("STA-002", "Aashirvaad Whole Wheat Atta 5 kg", "Staples", 9, 245, 0.0),
     ("STA-003", "Tata Salt 1 kg", "Staples", 20, 26, 0.0),
     ("STA-004", "Fortune Sunflower Oil 1 L", "Staples", 14, 150, 0.0),
-    ("STA-005", "Toor Dal 1 kg", "Staples", 11, 160, 0.0),
-    ("STA-006", "Madhur Sugar 1 kg", "Staples", 16, 50, 0.0),
     ("SNK-001", "Parle-G Biscuits 250 g", "Snacks", 40, 22, 0.0),
     ("SNK-002", "Lay's Classic Salted 52 g", "Snacks", 28, 18, 0.10),
     ("SNK-003", "Haldiram's Aloo Bhujia 200 g", "Snacks", 15, 52, 0.0),
-    ("SNK-004", "Cadbury Dairy Milk 50 g", "Snacks", 24, 42, -0.10),
     ("SNK-005", "Maggi 2-Minute Noodles 280 g", "Snacks", 26, 50, -0.15),
     ("HOU-001", "Surf Excel Easy Wash 1 kg", "Household", 14, 130, 0.0),
     ("HOU-002", "Vim Dishwash Bar 300 g", "Household", 30, 28, 0.0),
     ("HOU-003", "Harpic Toilet Cleaner 500 ml", "Household", 12, 95, 0.0),
-    ("HOU-004", "Good Knight Gold Flash Refill", "Household", 9, 80, 0.60),
     ("PER-001", "Colgate Strong Teeth 200 g", "Personal Care", 15, 105, 0.0),
     ("PER-002", "Lifebuoy Total 10 Soap 125 g", "Personal Care", 35, 32, 0.10),
+    ("PER-005", "Gillette Mach3 Razor", "Personal Care", 0.6, 280, 0.0),
+    ("BEV-005", "Real Mixed Fruit Juice 1 L", "Beverages", 10, 110, 0.30),
+    ("DAI-003", "Mother Dairy Curd 400 g", "Dairy", 25, 45, 0.25),
+    ("STA-005", "Toor Dal 1 kg", "Staples", 11, 160, 0.0),
+    ("STA-006", "Madhur Sugar 1 kg", "Staples", 16, 50, 0.0),
+    ("SNK-004", "Cadbury Dairy Milk 50 g", "Snacks", 24, 42, -0.10),
+    ("HOU-004", "Good Knight Gold Flash Refill", "Household", 9, 80, 0.60),
     ("PER-003", "Dove Shampoo 340 ml", "Personal Care", 7, 290, 0.0),
     ("PER-004", "Nivea Body Lotion 400 ml", "Personal Care", 5, 360, -0.50),
-    ("PER-005", "Gillette Mach3 Razor", "Personal Care", 0.6, 280, 0.0),
 ]
 
 # Indian festivals in the demo window, with the demand lift on the day itself (ramping up over the week before).
@@ -93,6 +94,7 @@ FESTIVALS: dict[date, float] = {
     date(2026, 11, 8): 2.0,
     date(2027, 3, 22): 1.5,
 }
+DEMO_FILENAME = "Aurora Supermarket Demand Dataset - simulated.csv"
 _FESTIVE = {"Snacks", "Staples", "Dairy", "Beverages"}
 _DOW = np.array([0.92, 0.90, 0.93, 0.97, 1.05, 1.20, 1.15])
 

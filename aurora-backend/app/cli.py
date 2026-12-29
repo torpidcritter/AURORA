@@ -21,9 +21,9 @@ import sys
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.db.models import Dataset, Organization, Product, User
+from app.db.models import Dataset, Organization, Product, SalesRecord, User
 from app.db.session import session_scope
-from app.services import auth_service, dataset_service, maintenance, shopify_service, stock_service
+from app.services import auth_service, dataset_service, job_service, maintenance, shopify_service, stock_service
 
 
 def bootstrap() -> None:
@@ -51,11 +51,11 @@ def seed_demo(products: int, days: int) -> None:
     Products left by the older generator ("Demo product N", SKU-NNN) are removed first, with everything linked to
     them, so an org seeded before this change switches to the new catalogue. Uploaded data is never touched.
     """
-    from datetime import date
+    from datetime import date, timedelta
 
-    from sqlalchemy import delete
+    from sqlalchemy import delete, update
 
-    from app.devtools.synthetic import SUPERMARKET_PRODUCTS, generate_supermarket_sales, to_csv_bytes
+    from app.devtools.synthetic import DEMO_FILENAME, SUPERMARKET_PRODUCTS, generate_supermarket_sales, to_csv_bytes
 
     s = get_settings()
     with session_scope() as db:
@@ -73,13 +73,38 @@ def seed_demo(products: int, days: int) -> None:
             )
             print(f"Removed {legacy} legacy demo product(s).")
         catalogue = SUPERMARKET_PRODUCTS[:products]
+        keep = [c[0] for c in catalogue]
+        start = date.today() - timedelta(days=days - 1)
+        # a smaller demo than last time: drop the catalogue items and days it no longer covers
+        dropped = db.execute(
+            delete(Product).where(
+                Product.org_id == admin.org_id,
+                Product.sku.in_([c[0] for c in SUPERMARKET_PRODUCTS if c[0] not in keep]),
+            )
+        ).rowcount
+        old_days = db.execute(
+            delete(SalesRecord).where(
+                SalesRecord.org_id == admin.org_id,
+                SalesRecord.sale_date < start,
+                SalesRecord.product_id.in_(
+                    select(Product.id).where(Product.org_id == admin.org_id, Product.sku.in_(keep))
+                ),
+            )
+        ).rowcount
+        if dropped or old_days:
+            print(f"Trimmed the demo: {dropped} product(s), {old_days} older sales row(s).")
+        db.execute(
+            update(Dataset)
+            .where(Dataset.org_id == admin.org_id, Dataset.filename == "DEMO-supermarket-sales.csv")
+            .values(filename=DEMO_FILENAME)
+        )
         df = generate_supermarket_sales(days=days, end=date.today())
-        df = df[df["sku"].isin([c[0] for c in catalogue])]
+        df = df[df["sku"].isin(keep)]
         out = dataset_service.ingest_upload(
             db,
             org_id=admin.org_id,
             user_id=admin.id,
-            filename="DEMO-supermarket-sales.csv",
+            filename=DEMO_FILENAME,
             data=to_csv_bytes(df),
             tags={"demo": "true"},
             missing_policy="zero",
@@ -169,7 +194,11 @@ def serverless_start(seed: bool) -> None:
                 if s.bootstrap_admin_password:
                     bootstrap()
                 if seed:
-                    seed_demo(28, 730)
+                    seed_demo(20, 500)
+                with session_scope() as db:
+                    reaped = job_service.reap_stale(db)
+                if reaped:
+                    print(f"Marked {reaped} abandoned job(s) as failed.")
             finally:
                 lock.execute(text("SELECT pg_advisory_unlock(727011)"))
     finally:
@@ -181,8 +210,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("bootstrap")
     d = sub.add_parser("seed-demo")
-    d.add_argument("--products", type=int, default=28)
-    d.add_argument("--days", type=int, default=730)
+    d.add_argument("--products", type=int, default=20)
+    d.add_argument("--days", type=int, default=500)
     u = sub.add_parser("create-user")
     u.add_argument("email")
     u.add_argument("role", choices=["viewer", "operator", "analyst", "admin"])

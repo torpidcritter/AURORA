@@ -85,6 +85,14 @@ def test_seed_demo_replaces_legacy_demo_products(db, monkeypatch) -> None:  # ty
     assert not any(n.startswith("Demo product") for n in names)
     assert "My own item" in names and "Tata Tea Gold 500 g" in names and len(names) == 6
     assert db.scalar(select(func.count()).select_from(SalesRecord)) == 5 * 120 + 1
-    assert set(db.scalars(select(Dataset.filename))) == {"mine.csv", "DEMO-supermarket-sales.csv"}
+    assert set(db.scalars(select(Dataset.filename))) == {
+        "mine.csv",
+        "Aurora Supermarket Demand Dataset - simulated.csv",
+    }
     p = db.scalar(select(Product).where(Product.sku == "BEV-001"))
     assert p.inventory_known and p.unit_cost == 285 and p.lead_time_days
+
+    cli.seed_demo(3, 60)  # a smaller demo trims the products and days it no longer covers
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(Product)) == 4
+    assert db.scalar(select(func.count()).select_from(SalesRecord)) == 3 * 60 + 1
